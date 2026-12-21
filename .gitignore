@@ -11,3 +11,8 @@
 
 # VS Code settings (optional)
 .vscode/
+# Large original dataset
+/data/911.csv
+
+# Local source backup
+/src/main_backup.cpp
