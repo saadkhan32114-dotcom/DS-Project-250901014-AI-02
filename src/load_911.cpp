@@ -2,13 +2,13 @@
 #include <iostream>
 #include <fstream>
 #include <string>
-#include <sstream>
-#include <iomanip>
-#include <cstdlib>
 
 using namespace std;
 
-// Structure representing one emergency incident
+// ==========================================
+// 1. EMERGENCY INCIDENT STRUCTURE
+// ==========================================
+
 struct Incident
 {
     int recordID;
@@ -24,10 +24,144 @@ struct Incident
     string emergencyType;
 };
 
-// Count CSV fields, including fields containing commas inside quotes
-bool parseCSVLine(const string& line, string fields[], int maxFields, int& count)
+
+// ==========================================
+// 2. CUSTOM DYNAMIC ARRAY
+// ==========================================
+
+class EmergencyRecordArray
+{
+private:
+    Incident* arr;
+    int size;
+    int capacity;
+
+    // Double capacity when array becomes full
+    void resize()
+    {
+        int newCapacity = capacity * 2;
+
+        Incident* newArr = new Incident[newCapacity];
+
+        for (int i = 0; i < size; i++)
+        {
+            newArr[i] = arr[i];
+        }
+
+        delete[] arr;
+
+        arr = newArr;
+        capacity = newCapacity;
+    }
+
+public:
+
+    // Constructor
+    EmergencyRecordArray(int initialCapacity = 1024)
+    {
+        if (initialCapacity <= 0)
+            initialCapacity = 1024;
+
+        capacity = initialCapacity;
+        size = 0;
+
+        arr = new Incident[capacity];
+    }
+
+    // Destructor
+    ~EmergencyRecordArray()
+    {
+        delete[] arr;
+    }
+
+    // Prevent shallow copying
+    EmergencyRecordArray(const EmergencyRecordArray&) = delete;
+
+    EmergencyRecordArray& operator=(const EmergencyRecordArray&) = delete;
+
+
+    // Insert incident
+    void insert(const Incident& incident)
+    {
+        if (size == capacity)
+        {
+            resize();
+        }
+
+        arr[size] = incident;
+        size++;
+    }
+
+
+    // Linear search using Record ID
+    int search(int recordID) const
+    {
+        for (int i = 0; i < size; i++)
+        {
+            if (arr[i].recordID == recordID)
+                return i;
+        }
+
+        return -1;
+    }
+
+
+    // Delete incident by Record ID
+    bool remove(int recordID)
+    {
+        int index = search(recordID);
+
+        if (index == -1)
+            return false;
+
+        for (int i = index; i < size - 1; i++)
+        {
+            arr[i] = arr[i + 1];
+        }
+
+        size--;
+
+        return true;
+    }
+
+
+    // Get total records
+    int getSize() const
+    {
+        return size;
+    }
+
+
+    // Get current capacity
+    int getCapacity() const
+    {
+        return capacity;
+    }
+
+
+    // Estimate memory used by array elements
+    // Does not include dynamically allocated string contents
+    long long getMemoryUsage() const
+    {
+        return static_cast<long long>(capacity) * sizeof(Incident);
+    }
+
+};
+
+
+// ==========================================
+// 3. CSV PARSER
+// ==========================================
+
+// Handles commas inside quoted CSV fields
+bool parseCSVLine(
+    const string& line,
+    string fields[],
+    int maxFields,
+    int& count)
 {
     count = 0;
+
     string field;
     bool insideQuotes = false;
 
@@ -37,7 +171,9 @@ bool parseCSVLine(const string& line, string fields[], int maxFields, int& count
 
         if (ch == '"')
         {
-            if (insideQuotes && i + 1 < line.length() && line[i + 1] == '"')
+            if (insideQuotes &&
+                i + 1 < line.length() &&
+                line[i + 1] == '"')
             {
                 field += '"';
                 i++;
@@ -47,6 +183,7 @@ bool parseCSVLine(const string& line, string fields[], int maxFields, int& count
                 insideQuotes = !insideQuotes;
             }
         }
+
         else if (ch == ',' && !insideQuotes)
         {
             if (count >= maxFields)
@@ -55,6 +192,7 @@ bool parseCSVLine(const string& line, string fields[], int maxFields, int& count
             fields[count++] = field;
             field.clear();
         }
+
         else
         {
             field += ch;
@@ -69,21 +207,28 @@ bool parseCSVLine(const string& line, string fields[], int maxFields, int& count
     return true;
 }
 
-// Convert CSV fields into an Incident object
 
-bool createIncident(string fields[], Incident& incident)
+// ==========================================
+// 4. CONVERT CSV DATA INTO INCIDENT OBJECT
+// ==========================================
+
+bool createIncident(
+    string fields[],
+    Incident& incident)
 {
     try
     {
-        // Correct CSV column mapping
+        // CSV column mapping
         incident.recordID = stoi(fields[0]);
 
         incident.latitude = stod(fields[1]);
         incident.longitude = stod(fields[2]);
 
-        // Validate coordinates
-        if (incident.latitude < -90 || incident.latitude > 90 ||
-            incident.longitude < -180 || incident.longitude > 180)
+        // Validate latitude and longitude
+        if (incident.latitude < -90 ||
+            incident.latitude > 90 ||
+            incident.longitude < -180 ||
+            incident.longitude > 180)
         {
             return false;
         }
@@ -98,6 +243,7 @@ bool createIncident(string fields[], Incident& incident)
 
         return true;
     }
+
     catch (...)
     {
         return false;
@@ -105,7 +251,10 @@ bool createIncident(string fields[], Incident& incident)
 }
 
 
-// Load CSV and display basic statistics
+// ==========================================
+// 5. MAIN FUNCTION
+// ==========================================
+
 int main()
 {
     const string filename = "data/911_2019_clean.csv";
@@ -114,10 +263,19 @@ int main()
 
     if (!file.is_open())
     {
-        cout << "ERROR: Cannot open dataset: " << filename << endl;
-        cout << "Check the project folder and file location." << endl;
+        cout << "ERROR: Cannot open dataset: "
+             << filename << endl;
+
+        cout << "Check the project folder and file location."
+             << endl;
+
         return 1;
     }
+
+
+    // Create our custom Dynamic Array
+    EmergencyRecordArray records;
+
 
     string line;
 
@@ -128,14 +286,23 @@ int main()
         return 1;
     }
 
+
     const int MAX_FIELDS = 10;
+
     string fields[MAX_FIELDS];
 
     int loadedRecords = 0;
     int rejectedRecords = 0;
 
-    cout << "Loading 911 Emergency Dataset..." << endl;
 
+    cout << "\n========================================\n";
+    cout << "     911 EMERGENCY DATASET LOADER\n";
+    cout << "========================================\n";
+
+    cout << "Loading emergency records...\n";
+
+
+    // Read CSV records
     while (getline(file, line))
     {
         if (line.empty())
@@ -143,50 +310,100 @@ int main()
 
         int fieldCount = 0;
 
-        if (!parseCSVLine(line, fields, MAX_FIELDS, fieldCount))
+
+        // Parse CSV row
+        if (!parseCSVLine(
+                line,
+                fields,
+                MAX_FIELDS,
+                fieldCount))
         {
             rejectedRecords++;
             continue;
         }
 
+
+        // Validate number of fields
         if (fieldCount != MAX_FIELDS)
         {
             rejectedRecords++;
             continue;
         }
 
+
         Incident incident;
 
+
+        // Convert and store the record
         if (createIncident(fields, incident))
         {
+            records.insert(incident);
+
             loadedRecords++;
         }
+
         else
         {
             rejectedRecords++;
         }
     }
 
+
     file.close();
 
-    cout << "\n========== DATASET LOADING REPORT ==========" << endl;
 
-    cout << "Dataset: " << filename << endl;
-    cout << "Successfully loaded: " << loadedRecords << endl;
-    cout << "Rejected records: " << rejectedRecords << endl;
+    // ======================================
+    // 6. DISPLAY DATASET LOADING REPORT
+    // ======================================
+
+    cout << "\n========================================\n";
+    cout << "          DATASET LOADING REPORT\n";
+    cout << "========================================\n";
+
+    cout << "Dataset: "
+         << filename << endl;
+
+    cout << "Successfully loaded: "
+         << loadedRecords << endl;
+
+    cout << "Rejected records: "
+         << rejectedRecords << endl;
+
     cout << "Total processed: "
          << loadedRecords + rejectedRecords << endl;
 
-    cout << "============================================" << endl;
 
-    if (loadedRecords == 148978 && rejectedRecords == 0)
+    cout << "\n========== DYNAMIC ARRAY REPORT ==========\n";
+
+    cout << "Records stored: "
+         << records.getSize() << endl;
+
+    cout << "Array capacity: "
+         << records.getCapacity() << endl;
+
+    cout << "Estimated array memory: "
+         << records.getMemoryUsage() / 1024.0 / 1024.0
+         << " MB" << endl;
+
+
+    cout << "\n========================================\n";
+
+
+    if (loadedRecords == 148978 &&
+        rejectedRecords == 0 &&
+        records.getSize() == 148978)
     {
-        cout << "DATASET LOADED SUCCESSFULLY!" << endl;
+        cout << "DATASET LOADED AND STORED SUCCESSFULLY!\n";
     }
+
     else
     {
-        cout << "WARNING: Check the loading results." << endl;
+        cout << "WARNING: Check dataset loading results.\n";
     }
+
+
+    cout << "========================================\n";
+
 
     return 0;
 }
