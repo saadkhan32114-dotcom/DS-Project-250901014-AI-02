@@ -176,13 +176,17 @@ public:
     arr = new Incident[capacity];
 }
 
+
+    // Prevent accidental shallow copying
+IncidentArray(const IncidentArray&) = delete;
+IncidentArray& operator=(const IncidentArray&) = delete;
+
+
     // Destructor
     ~IncidentArray()
     {
         delete[] arr;
     }
-
-
 
     Incident getIncident(int index)
 {
@@ -217,31 +221,41 @@ void insert(Incident incident)
 
 
     // Insert at specific position
-    void insertAt(int position, Incident incident)
+    // Insert at specific position
+void insertAt(int position, Incident incident)
+{
+    if (position < 0 || position > size)
     {
-        if (position < 0 || position > size)
-        {
-            cout << "Invalid position.\n";
-            return;
-        }
-
-        if (size == capacity)
-        {
-            resize();
-        }
-
-        for (int i = size; i > position; i--)
-        {
-            arr[i] = arr[i - 1];
-        }
-
-        arr[position] = incident;
-        size++;
-
-        cout << "Incident inserted at position "
-             << position << ".\n";
+        cout << "Invalid position.\n";
+        return;
     }
 
+    // Check for duplicate ID
+    for (int i = 0; i < size; i++)
+    {
+        if (arr[i].id == incident.id)
+        {
+            cout << "Incident ID already exists.\n";
+            return;
+        }
+    }
+
+    if (size == capacity)
+    {
+        resize();
+    }
+
+    for (int i = size; i > position; i--)
+    {
+        arr[i] = arr[i - 1];
+    }
+
+    arr[position] = incident;
+    size++;
+
+    cout << "Incident inserted at position "
+         << position << ".\n";
+}
     // Search incident by ID
     int search(int id)
     {
@@ -380,77 +394,97 @@ public:
         return head == nullptr;
     }
 
-    // Insert at beginning
-    void insertAtBeginning(Incident incident)
+  // Insert at beginning
+void insertAtBeginning(Incident incident)
+{
+    // Check for duplicate ID
+   if (search(incident.id))
     {
-        Node* newNode = new Node(incident);
+        cout << "Duplicate Incident ID! Cannot insert.\n";
+        return;
+    }
 
-        newNode->next = head;
+    Node* newNode = new Node(incident);
+
+    newNode->next = head;
+    head = newNode;
+
+    size++;
+
+    cout << "Incident inserted at beginning.\n";
+}
+  // Insert at end
+void insertAtEnd(Incident incident)
+{
+    // Check for duplicate ID
+   if (search(incident.id))
+    {
+        cout << "Duplicate Incident ID! Cannot insert.\n";
+        return;
+    }
+
+    Node* newNode = new Node(incident);
+
+    if (head == nullptr)
+    {
         head = newNode;
-
-        size++;
-
-        cout << "Incident inserted at beginning.\n";
     }
-
-    // Insert at end
-    void insertAtEnd(Incident incident)
+    else
     {
-        Node* newNode = new Node(incident);
-
-        if (head == nullptr)
-        {
-            head = newNode;
-        }
-        else
-        {
-            Node* temp = head;
-
-            while (temp->next != nullptr)
-            {
-                temp = temp->next;
-            }
-
-            temp->next = newNode;
-        }
-
-        size++;
-
-        cout << "Incident inserted at end.\n";
-    }
-
-    // Insert at specific position (zero-based)
-    void insertAtPosition(int position, Incident incident)
-    {
-        if (position < 0 || position > size)
-        {
-            cout << "Invalid position.\n";
-            return;
-        }
-
-        if (position == 0)
-        {
-            insertAtBeginning(incident);
-            return;
-        }
-
         Node* temp = head;
 
-        for (int i = 0; i < position - 1; i++)
+        while (temp->next != nullptr)
         {
             temp = temp->next;
         }
 
-        Node* newNode = new Node(incident);
-
-        newNode->next = temp->next;
         temp->next = newNode;
-
-        size++;
-
-        cout << "Incident inserted at position "
-             << position << ".\n";
     }
+
+    size++;
+
+    cout << "Incident inserted at end.\n";
+}
+    // Insert at specific position (zero-based)
+ // Insert at specific position
+void insertAtPosition(int position, Incident incident)
+{
+    if (position < 0 || position > size)
+    {
+        cout << "Invalid position.\n";
+        return;
+    }
+
+    // Check for duplicate ID
+    if (search(incident.id))
+    {
+        cout << "Duplicate Incident ID! Cannot insert.\n";
+        return;
+    }
+
+    if (position == 0)
+    {
+        insertAtBeginning(incident);
+        return;
+    }
+
+    Node* temp = head;
+
+    for (int i = 0; i < position - 1; i++)
+    {
+        temp = temp->next;
+    }
+
+    Node* newNode = new Node(incident);
+
+    newNode->next = temp->next;
+    temp->next = newNode;
+
+    size++;
+
+    cout << "Incident inserted at position "
+         << position << ".\n";
+}
 
     // Search incident by ID
     Node* searchNode(int id)
@@ -1583,6 +1617,18 @@ int main()
     cin >> id;
     cin.ignore(numeric_limits<streamsize>::max(), '\n');
 
+    // Check whether incident exists
+    int index = incidents.search(id);
+
+    if (index == -1)
+    {
+        cout << "Incident not found.\n";
+        break;
+    }
+
+    // Save old information before updating
+    Incident oldIncident = incidents.getIncident(index);
+
     cout << "\nEnter updated information:\n";
 
     Incident updatedIncident;
@@ -1595,6 +1641,15 @@ int main()
     updatedIncident.status = readStatus();
 
     incidents.update(id, updatedIncident);
+
+    // Save update operation in history
+    HistoryRecord record = {
+        UPDATE, oldIncident, updatedIncident
+    };
+
+    history.push(record);
+
+    cout << "Update operation saved in history.\n";
 
     break;
 }
