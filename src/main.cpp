@@ -43,9 +43,14 @@ void logChange(const string& text)
     changes[changeCount++] = text;
     unsaved = true;
 }
+// ---------- latest operation performance ----------
+string lastOperation;
+double lastOperationTimes[3] = {0.0, 0.0, 0.0};
+bool hasOperationTiming = false;
 
 // ---------- timing ----------
 template <class Work>
+
 double timeMicroseconds(Work work)
 {
     auto start = chrono::steady_clock::now();
@@ -276,7 +281,7 @@ void insertIncident()
         cout << "This ID already exists. Nothing inserted.\n";
         return;
     }
-    r.title = readText("Emergency (e.g. Fire: BUILDING FIRE): ");
+    r.title = readText("Emergency: ");
     r.township = readText("Township / area: ");
     r.address = readText("Address: ");
     r.latitude = readNumber("Latitude (-90 to 90): ", -90, 90, false);
@@ -293,13 +298,23 @@ void insertIncident()
     r.timeStamp = stamp;
 
     double us = 0;
-    for (int i = 0; i < 3; i++)
-    {
-        stores[i]->resetStats();
-        double t = timeMicroseconds([&] { stores[i]->insert(r); });
-        if (i == active)
-            us = t;
-    }
+
+for (int i = 0; i < 3; i++)
+{
+    stores[i]->resetStats();
+
+    double t = timeMicroseconds([&] {
+        stores[i]->insert(r);
+    });
+
+    lastOperationTimes[i] = t;
+
+    if (i == active)
+        us = t;
+}
+
+lastOperation = "Insert";
+hasOperationTiming = true;
     cout << "Incident inserted.\n";
     logChange("INSERTED  ID " + to_string(r.recordID) + " | " + r.title + " | " + r.township);
     report("Insert", stores[active]->insertComplexity(), us);
@@ -308,14 +323,37 @@ void insertIncident()
 void searchIncident()
 {
     int id = readInt("\nRecord ID to search: ", 1, 2000000000);
+
     EmergencyRecord* found = nullptr;
-    stores[active]->resetStats();
-    double us = timeMicroseconds([&] { found = stores[active]->find(id); });
+    double us = 0;
+
+    for (int i = 0; i < 3; i++)
+    {
+        stores[i]->resetStats();
+
+        EmergencyRecord* result = nullptr;
+
+        double t = timeMicroseconds([&] {
+            result = stores[i]->find(id);
+        });
+
+        lastOperationTimes[i] = t;
+
+        if (i == active)
+        {
+            found = result;
+            us = t;
+        }
+    }
+
+    lastOperation = "Search";
+    hasOperationTiming = true;
 
     if (found)
         showFull(*found);
     else
         cout << "No incident with ID " << id << ".\n";
+
     report("Search", stores[active]->searchComplexity(), us);
 }
 
@@ -353,9 +391,14 @@ void updateIncident()
             if (r)
                 *r = changed;
         });
-        if (i == active)
-            us = t;
+        lastOperationTimes[i] = t;
+
+if (i == active)
+    us = t;
     }
+
+    lastOperation = "Update";
+    hasOperationTiming = true;
     cout << "Incident updated.\n";
     logChange("UPDATED   ID " + to_string(id) + " | " + changed.title + " | " + changed.status);
     report("Update", stores[active]->updateComplexity(), us);
@@ -380,9 +423,13 @@ void deleteIncident()
     {
         stores[i]->resetStats();
         double t = timeMicroseconds([&] { stores[i]->remove(id); });
-        if (i == active)
-            us = t;
+        lastOperationTimes[i] = t;
+
+if (i == active)
+    us = t;
     }
+    lastOperation = "Delete";
+    hasOperationTiming = true;
     cout << "Incident deleted.\n";
     logChange("DELETED   ID " + to_string(id) + " | " + title);
     report("Delete", stores[active]->deleteComplexity(), us);
@@ -476,17 +523,36 @@ void compareAll()
     cout << "(Records were re-inserted, so your data is unchanged.)\n";
 }
 
-void showComplexity()
+void showPerformanceReport()
 {
-    cout << "\n--- Time Complexity (n = " << sortedStore.size() << " records) ---\n";
-    for (IncidentStore* s : stores)
-        cout << '\n' << s->name()
-             << "\n  Insert : " << s->insertComplexity()
-             << "\n  Search : " << s->searchComplexity()
-             << "\n  Update : " << s->updateComplexity()
-             << "\n  Delete : " << s->deleteComplexity() << '\n';
-}
+    if (!hasOperationTiming)
+    {
+        cout << "\nNo operation performed yet.\n";
+        return;
+    }
 
+    cout << "\n--- " << lastOperation
+         << " PERFORMANCE REPORT ---\n\n";
+
+    cout << "Operation: " << lastOperation << '\n';
+
+    cout << fixed << setprecision(6);
+
+    cout << "\nUnsorted Dynamic Array : "
+         << lastOperationTimes[0] / 1000000.0
+         << " seconds\n";
+
+    cout << "Sorted Array           : "
+         << lastOperationTimes[1] / 1000000.0
+         << " seconds\n";
+
+    cout << "AVL Tree               : "
+         << lastOperationTimes[2] / 1000000.0
+         << " seconds\n";
+
+    cout.unsetf(ios::fixed);
+    cout << setprecision(10);
+}
 int main()
 {
     cout << setprecision(10)
@@ -509,7 +575,7 @@ int main()
              << "6. Show my changes (this session)\n"
              << "7. Change data structure\n"
              << "8. Compare all three structures\n"
-             << "9. Time complexity table\n"
+             << "9. Operation performance report\n"
              << "10. Save changes\n"
              << "0. Exit\n";
 
@@ -523,7 +589,7 @@ int main()
             case 6: showChanges(); break;
             case 7: chooseStructure(); break;
             case 8: compareAll(); break;
-            case 9: showComplexity(); break;
+            case 9: showPerformanceReport(); break;
             case 10: saveDataset(); break;
             case 0:
                 if (unsaved && readInt("Save changes before exit? 1 = Yes, 0 = No: ", 0, 1) == 1)
