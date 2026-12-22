@@ -84,7 +84,20 @@ public:
     }
 
     std::size_t size() const override { return count; }
-    const EmergencyRecord& at(std::size_t i) const { return arr[i]; }
+
+std::size_t memoryUsageBytes() const override
+{
+    std::size_t total = capacity * sizeof(EmergencyRecord);
+
+    for (std::size_t i = 0; i < count; i++)
+    {
+        total += arr[i].stringDataBytes();
+    }
+
+    return total;
+}
+
+const EmergencyRecord& at(std::size_t i) const { return arr[i]; }
 
     const char* insertComplexity() const override { return "O(n) duplicate check + O(1) amortized append"; }
     const char* searchComplexity() const override { return "O(n) linear search"; }

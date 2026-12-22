@@ -22,6 +22,18 @@ struct EmergencyRecord
     std::string status = "Pending";
     int severity = 0;           // 0 = not assessed, 1-5
     int affectedPeople = 0;
+
+        std::size_t stringDataBytes() const
+    {
+        return description.size() +
+               zip.size() +
+               title.size() +
+               timeStamp.size() +
+               township.size() +
+               address.size() +
+               emergencyType.size() +
+               status.size();
+    }
 };
 
 #endif

@@ -90,6 +90,17 @@ public:
     }
 
     std::size_t size() const override { return count; }
+    std::size_t memoryUsageBytes() const override
+{
+    std::size_t total = capacity * sizeof(EmergencyRecord);
+
+    for (std::size_t i = 0; i < count; i++)
+    {
+        total += arr[i].stringDataBytes();
+    }
+
+    return total;
+}
     const EmergencyRecord& at(std::size_t i) const { return arr[i]; }
     int maxID() const { return count == 0 ? 0 : arr[count - 1].recordID; }
 

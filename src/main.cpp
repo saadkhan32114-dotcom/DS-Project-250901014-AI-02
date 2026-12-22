@@ -47,6 +47,8 @@ void logChange(const string& text)
 string lastOperation;
 double lastOperationTimes[3] = {0.0, 0.0, 0.0};
 bool hasOperationTiming = false;
+std::size_t lastMemoryBefore[3] = {0, 0, 0};
+std::size_t lastMemoryAfter[3] = {0, 0, 0};
 
 // ---------- timing ----------
 template <class Work>
@@ -303,9 +305,15 @@ for (int i = 0; i < 3; i++)
 {
     stores[i]->resetStats();
 
+    // Capture memory before insertion
+    lastMemoryBefore[i] = stores[i]->memoryUsageBytes();
+
     double t = timeMicroseconds([&] {
         stores[i]->insert(r);
     });
+
+    // Capture memory after insertion
+    lastMemoryAfter[i] = stores[i]->memoryUsageBytes();
 
     lastOperationTimes[i] = t;
 
@@ -328,24 +336,29 @@ void searchIncident()
     double us = 0;
 
     for (int i = 0; i < 3; i++)
+{
+    stores[i]->resetStats();
+
+    // Memory before search
+    lastMemoryBefore[i] = stores[i]->memoryUsageBytes();
+
+    EmergencyRecord* result = nullptr;
+
+    double t = timeMicroseconds([&] {
+        result = stores[i]->find(id);
+    });
+
+    // Memory after search
+    lastMemoryAfter[i] = stores[i]->memoryUsageBytes();
+
+    lastOperationTimes[i] = t;
+
+    if (i == active)
     {
-        stores[i]->resetStats();
-
-        EmergencyRecord* result = nullptr;
-
-        double t = timeMicroseconds([&] {
-            result = stores[i]->find(id);
-        });
-
-        lastOperationTimes[i] = t;
-
-        if (i == active)
-        {
-            found = result;
-            us = t;
-        }
+        found = result;
+        us = t;
     }
-
+}
     lastOperation = "Search";
     hasOperationTiming = true;
 
@@ -383,19 +396,28 @@ void updateIncident()
     }
 
     double us = 0;
-    for (int i = 0; i < 3; i++)
-    {
-        stores[i]->resetStats();
-        double t = timeMicroseconds([&] {
-            EmergencyRecord* r = stores[i]->find(id);
-            if (r)
-                *r = changed;
-        });
-        lastOperationTimes[i] = t;
 
-if (i == active)
-    us = t;
-    }
+for (int i = 0; i < 3; i++)
+{
+    stores[i]->resetStats();
+
+    // Memory before update
+    lastMemoryBefore[i] = stores[i]->memoryUsageBytes();
+
+    double t = timeMicroseconds([&] {
+        EmergencyRecord* r = stores[i]->find(id);
+        if (r)
+            *r = changed;
+    });
+
+    // Memory after update
+    lastMemoryAfter[i] = stores[i]->memoryUsageBytes();
+
+    lastOperationTimes[i] = t;
+
+    if (i == active)
+        us = t;
+}
 
     lastOperation = "Update";
     hasOperationTiming = true;
@@ -419,15 +441,26 @@ void deleteIncident()
 
     string title = found->title;
     double us = 0;
-    for (int i = 0; i < 3; i++)
-    {
-        stores[i]->resetStats();
-        double t = timeMicroseconds([&] { stores[i]->remove(id); });
-        lastOperationTimes[i] = t;
 
-if (i == active)
-    us = t;
-    }
+for (int i = 0; i < 3; i++)
+{
+    stores[i]->resetStats();
+
+    // Memory before deletion
+    lastMemoryBefore[i] = stores[i]->memoryUsageBytes();
+
+    double t = timeMicroseconds([&] {
+        stores[i]->remove(id);
+    });
+
+    // Memory after deletion
+    lastMemoryAfter[i] = stores[i]->memoryUsageBytes();
+
+    lastOperationTimes[i] = t;
+
+    if (i == active)
+        us = t;
+}
     lastOperation = "Delete";
     hasOperationTiming = true;
     cout << "Incident deleted.\n";
@@ -531,24 +564,52 @@ void showPerformanceReport()
         return;
     }
 
-    cout << "\n--- " << lastOperation
-         << " PERFORMANCE REPORT ---\n\n";
+    const double BYTES_TO_MB = 1024.0 * 1024.0;
+    const double BYTES_TO_KB = 1024.0;
 
-    cout << "Operation: " << lastOperation << '\n';
+    cout << "\n==============================================\n";
+    cout << "       OPERATION PERFORMANCE REPORT\n";
+    cout << "==============================================\n";
 
-    cout << fixed << setprecision(6);
+    cout << "\nOperation: " << lastOperation << "\n\n";
 
-    cout << "\nUnsorted Dynamic Array : "
-         << lastOperationTimes[0] / 1000000.0
-         << " seconds\n";
+    cout << left
+         << setw(28) << "Data Structure"
+         << right
+         << setw(14) << "Time (sec)"
+         << setw(14) << "Before (MB)"
+         << setw(14) << "After (MB)"
+         << setw(14) << "Change (KB)"
+         << '\n';
 
-    cout << "Sorted Array           : "
-         << lastOperationTimes[1] / 1000000.0
-         << " seconds\n";
+    cout << string(84, '-') << '\n';
 
-    cout << "AVL Tree               : "
-         << lastOperationTimes[2] / 1000000.0
-         << " seconds\n";
+    for (int i = 0; i < 3; i++)
+    {
+        double timeSeconds = lastOperationTimes[i] / 1000000.0;
+
+        double beforeMB = lastMemoryBefore[i] / BYTES_TO_MB;
+        double afterMB = lastMemoryAfter[i] / BYTES_TO_MB;
+
+        double memoryChangeKB =
+            (static_cast<double>(lastMemoryAfter[i]) -
+             static_cast<double>(lastMemoryBefore[i])) / BYTES_TO_KB;
+
+        cout << left << setw(28) << stores[i]->name()
+             << right << fixed << setprecision(6)
+             << setw(14) << timeSeconds
+             << setw(14) << beforeMB
+             << setw(14) << afterMB
+             << setw(14) << memoryChangeKB
+             << '\n';
+    }
+
+
+    cout << left << setw(28);
+
+    cout << left << setw(28);
+
+    cout << left << setw(28);
 
     cout.unsetf(ios::fixed);
     cout << setprecision(10);
@@ -566,7 +627,7 @@ int main()
 
     while (true)
     {
-        cout << "\n========== MENU [" << stores[active]->name() << "] ==========\n"
+        cout << "\n========== [MENU" << stores[active]->name() << "] ==========\n"
              << "1. Insert incident\n"
              << "2. Search incident\n"
              << "3. Update incident (handle response)\n"

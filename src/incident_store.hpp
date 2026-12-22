@@ -26,6 +26,7 @@ public:
     virtual EmergencyRecord* find(int id) = 0;               // nullptr if absent
     virtual bool remove(int id) = 0;                         // false if absent
     virtual std::size_t size() const = 0;
+    virtual std::size_t memoryUsageBytes() const = 0;
 
     virtual const char* insertComplexity() const = 0;
     virtual const char* searchComplexity() const = 0;
