@@ -14,6 +14,7 @@
 #include <iostream>
 #include <limits>
 #include <sstream>
+#include <fstream>
 
 using namespace std;
 
@@ -131,6 +132,18 @@ string readStatus()
 }
 
 // ---------- display ----------
+string getPriority(int severity)
+{
+    switch (severity)
+    {
+        case 5: return "Critical";
+        case 4: return "High";
+        case 3: return "Medium";
+        case 2: return "Low";
+        case 1: return "Minor";
+        default: return "Not Assessed";
+    }
+}
 void showFull(const EmergencyRecord& r)
 {
     cout << "\n----------------------------------------\n"
@@ -144,6 +157,7 @@ void showFull(const EmergencyRecord& r)
          << "Description : " << r.description << '\n'
          << "Status      : " << r.status << '\n'
          << "Severity    : " << (r.severity ? to_string(r.severity) : "Not assessed") << '\n'
+         << "Priority    : " << getPriority(r.severity) << '\n'
          << "Affected    : " << r.affectedPeople << '\n'
          << "----------------------------------------\n";
 }
@@ -500,10 +514,12 @@ void showChanges()
 }
 
 // Same workload on all three structures; the data is restored afterwards
+
 void compareAll()
 {
     const int SEARCHES = 1000, CHANGES = 100;
     size_t n = sortedStore.size();
+
     if (n < CHANGES * 2)
     {
         cout << "Not enough records to compare.\n";
@@ -511,48 +527,110 @@ void compareAll()
     }
 
     srand(42);
+
     int searchIDs[SEARCHES], changeIDs[CHANGES];
+
     for (int i = 0; i < SEARCHES; i++)
-        searchIDs[i] = sortedStore.at((rand() * 32768u + rand()) % n).recordID;
-    for (int i = 0; i < CHANGES; i++)      // evenly spread, so all are different
-        changeIDs[i] = sortedStore.at(i * (n / CHANGES) + n / CHANGES / 2).recordID;
+        searchIDs[i] =
+            sortedStore.at((rand() * 32768u + rand()) % n).recordID;
+
+    for (int i = 0; i < CHANGES; i++)
+        changeIDs[i] =
+            sortedStore.at(i * (n / CHANGES) + n / CHANGES / 2).recordID;
 
     static EmergencyRecord saved[CHANGES];
+
     for (int i = 0; i < CHANGES; i++)
         saved[i] = *sortedStore.find(changeIDs[i]);
 
-    cout << "\nRunning " << SEARCHES << " searches, " << CHANGES << " updates, "
-         << CHANGES << " deletions and " << CHANGES << " insertions on " << n
-         << " records...\n\nAverage microseconds per operation\n"
-         << left << setw(32) << "Structure" << right << setw(12) << "Search"
-         << setw(12) << "Update" << setw(12) << "Delete" << setw(12) << "Insert" << '\n';
+    // Create CSV file (works from project root or src folder)
+    ofstream csv("benchmarks/benchmark_results.csv");
+
+    if (!csv)
+        csv.open("../benchmarks/benchmark_results.csv");
+
+    if (csv)
+    {
+        csv << "Structure,Records,Search_us,Update_us,"
+               "Delete_us,Insert_us\n";
+        csv << fixed << setprecision(6);
+    }
+
+    cout << "\nRunning " << SEARCHES << " searches, "
+         << CHANGES << " updates, "
+         << CHANGES << " deletions and "
+         << CHANGES << " insertions on " << n
+         << " records...\n\n";
+
+    cout << "Average microseconds per operation\n";
+
+    cout << left << setw(32) << "Structure"
+         << right << setw(12) << "Search"
+         << setw(12) << "Update"
+         << setw(12) << "Delete"
+         << setw(12) << "Insert" << '\n';
 
     for (IncidentStore* store : stores)
     {
-        volatile long long sink = 0;       // stops the compiler removing searches
+        volatile long long sink = 0;
+
         double search = timeMicroseconds([&] {
             for (int id : searchIDs)
                 sink = sink + store->find(id)->recordID;
         });
+
         double update = timeMicroseconds([&] {
             for (int id : changeIDs)
                 store->find(id)->affectedPeople += 0;
         });
+
         double erase = timeMicroseconds([&] {
             for (int id : changeIDs)
                 store->remove(id);
         });
+
         double insert = timeMicroseconds([&] {
             for (const EmergencyRecord& r : saved)
                 store->insert(r);
         });
 
-        cout << left << setw(32) << store->name() << right << fixed << setprecision(3)
-             << setw(12) << search / SEARCHES << setw(12) << update / CHANGES
-             << setw(12) << erase / CHANGES << setw(12) << insert / CHANGES << '\n';
+        double searchAvg = search / SEARCHES;
+        double updateAvg = update / CHANGES;
+        double deleteAvg = erase / CHANGES;
+        double insertAvg = insert / CHANGES;
+
+        cout << left << setw(32) << store->name()
+             << right << fixed << setprecision(3)
+             << setw(12) << searchAvg
+             << setw(12) << updateAvg
+             << setw(12) << deleteAvg
+             << setw(12) << insertAvg << '\n';
+
+        if (csv)
+        {
+            csv << '"' << store->name() << "\","
+                << n << ","
+                << searchAvg << ","
+                << updateAvg << ","
+                << deleteAvg << ","
+                << insertAvg << '\n';
+        }
+
         cout.unsetf(ios::fixed);
         cout << setprecision(10);
     }
+
+    if (csv)
+    {
+        csv.close();
+        cout << "\nBenchmark results saved to "
+             << "benchmarks/benchmark_results.csv\n";
+    }
+    else
+    {
+        cout << "\nCould not create benchmark CSV file.\n";
+    }
+
     cout << "(Records were re-inserted, so your data is unchanged.)\n";
 }
 
