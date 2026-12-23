@@ -1,0 +1,7 @@
+Structure,Order,Records,Insertion_us,Search_us,Found
+Unsorted Array,Sorted,10000,118888,81628,10000
+Sorted Array,Sorted,10000,3971,617,10000
+AVL Tree,Sorted,10000,3678,444,10000
+Unsorted Array,Shuffled,10000,81696,76079,10000
+Sorted Array,Shuffled,10000,782756,562,10000
+AVL Tree,Shuffled,10000,6052,387,10000
