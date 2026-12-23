@@ -14,6 +14,7 @@
 #include <iostream>
 #include <limits>
 #include <sstream>
+#include <fstream>
 
 using namespace std;
 
@@ -43,9 +44,16 @@ void logChange(const string& text)
     changes[changeCount++] = text;
     unsaved = true;
 }
+// ---------- latest operation performance ----------
+string lastOperation;
+double lastOperationTimes[3] = {0.0, 0.0, 0.0};
+bool hasOperationTiming = false;
+std::size_t lastMemoryBefore[3] = {0, 0, 0};
+std::size_t lastMemoryAfter[3] = {0, 0, 0};
 
 // ---------- timing ----------
 template <class Work>
+
 double timeMicroseconds(Work work)
 {
     auto start = chrono::steady_clock::now();
@@ -124,6 +132,18 @@ string readStatus()
 }
 
 // ---------- display ----------
+string getPriority(int severity)
+{
+    switch (severity)
+    {
+        case 5: return "Critical";
+        case 4: return "High";
+        case 3: return "Medium";
+        case 2: return "Low";
+        case 1: return "Minor";
+        default: return "Not Assessed";
+    }
+}
 void showFull(const EmergencyRecord& r)
 {
     cout << "\n----------------------------------------\n"
@@ -137,6 +157,7 @@ void showFull(const EmergencyRecord& r)
          << "Description : " << r.description << '\n'
          << "Status      : " << r.status << '\n'
          << "Severity    : " << (r.severity ? to_string(r.severity) : "Not assessed") << '\n'
+         << "Priority    : " << getPriority(r.severity) << '\n'
          << "Affected    : " << r.affectedPeople << '\n'
          << "----------------------------------------\n";
 }
@@ -276,7 +297,7 @@ void insertIncident()
         cout << "This ID already exists. Nothing inserted.\n";
         return;
     }
-    r.title = readText("Emergency (e.g. Fire: BUILDING FIRE): ");
+    r.title = readText("Emergency: ");
     r.township = readText("Township / area: ");
     r.address = readText("Address: ");
     r.latitude = readNumber("Latitude (-90 to 90): ", -90, 90, false);
@@ -293,13 +314,29 @@ void insertIncident()
     r.timeStamp = stamp;
 
     double us = 0;
-    for (int i = 0; i < 3; i++)
-    {
-        stores[i]->resetStats();
-        double t = timeMicroseconds([&] { stores[i]->insert(r); });
-        if (i == active)
-            us = t;
-    }
+
+for (int i = 0; i < 3; i++)
+{
+    stores[i]->resetStats();
+
+    // Capture memory before insertion
+    lastMemoryBefore[i] = stores[i]->memoryUsageBytes();
+
+    double t = timeMicroseconds([&] {
+        stores[i]->insert(r);
+    });
+
+    // Capture memory after insertion
+    lastMemoryAfter[i] = stores[i]->memoryUsageBytes();
+
+    lastOperationTimes[i] = t;
+
+    if (i == active)
+        us = t;
+}
+
+lastOperation = "Insert";
+hasOperationTiming = true;
     cout << "Incident inserted.\n";
     logChange("INSERTED  ID " + to_string(r.recordID) + " | " + r.title + " | " + r.township);
     report("Insert", stores[active]->insertComplexity(), us);
@@ -308,14 +345,42 @@ void insertIncident()
 void searchIncident()
 {
     int id = readInt("\nRecord ID to search: ", 1, 2000000000);
+
     EmergencyRecord* found = nullptr;
-    stores[active]->resetStats();
-    double us = timeMicroseconds([&] { found = stores[active]->find(id); });
+    double us = 0;
+
+    for (int i = 0; i < 3; i++)
+{
+    stores[i]->resetStats();
+
+    // Memory before search
+    lastMemoryBefore[i] = stores[i]->memoryUsageBytes();
+
+    EmergencyRecord* result = nullptr;
+
+    double t = timeMicroseconds([&] {
+        result = stores[i]->find(id);
+    });
+
+    // Memory after search
+    lastMemoryAfter[i] = stores[i]->memoryUsageBytes();
+
+    lastOperationTimes[i] = t;
+
+    if (i == active)
+    {
+        found = result;
+        us = t;
+    }
+}
+    lastOperation = "Search";
+    hasOperationTiming = true;
 
     if (found)
         showFull(*found);
     else
         cout << "No incident with ID " << id << ".\n";
+
     report("Search", stores[active]->searchComplexity(), us);
 }
 
@@ -345,17 +410,31 @@ void updateIncident()
     }
 
     double us = 0;
-    for (int i = 0; i < 3; i++)
-    {
-        stores[i]->resetStats();
-        double t = timeMicroseconds([&] {
-            EmergencyRecord* r = stores[i]->find(id);
-            if (r)
-                *r = changed;
-        });
-        if (i == active)
-            us = t;
-    }
+
+for (int i = 0; i < 3; i++)
+{
+    stores[i]->resetStats();
+
+    // Memory before update
+    lastMemoryBefore[i] = stores[i]->memoryUsageBytes();
+
+    double t = timeMicroseconds([&] {
+        EmergencyRecord* r = stores[i]->find(id);
+        if (r)
+            *r = changed;
+    });
+
+    // Memory after update
+    lastMemoryAfter[i] = stores[i]->memoryUsageBytes();
+
+    lastOperationTimes[i] = t;
+
+    if (i == active)
+        us = t;
+}
+
+    lastOperation = "Update";
+    hasOperationTiming = true;
     cout << "Incident updated.\n";
     logChange("UPDATED   ID " + to_string(id) + " | " + changed.title + " | " + changed.status);
     report("Update", stores[active]->updateComplexity(), us);
@@ -376,13 +455,28 @@ void deleteIncident()
 
     string title = found->title;
     double us = 0;
-    for (int i = 0; i < 3; i++)
-    {
-        stores[i]->resetStats();
-        double t = timeMicroseconds([&] { stores[i]->remove(id); });
-        if (i == active)
-            us = t;
-    }
+
+for (int i = 0; i < 3; i++)
+{
+    stores[i]->resetStats();
+
+    // Memory before deletion
+    lastMemoryBefore[i] = stores[i]->memoryUsageBytes();
+
+    double t = timeMicroseconds([&] {
+        stores[i]->remove(id);
+    });
+
+    // Memory after deletion
+    lastMemoryAfter[i] = stores[i]->memoryUsageBytes();
+
+    lastOperationTimes[i] = t;
+
+    if (i == active)
+        us = t;
+}
+    lastOperation = "Delete";
+    hasOperationTiming = true;
     cout << "Incident deleted.\n";
     logChange("DELETED   ID " + to_string(id) + " | " + title);
     report("Delete", stores[active]->deleteComplexity(), us);
@@ -420,10 +514,12 @@ void showChanges()
 }
 
 // Same workload on all three structures; the data is restored afterwards
+
 void compareAll()
 {
     const int SEARCHES = 1000, CHANGES = 100;
     size_t n = sortedStore.size();
+
     if (n < CHANGES * 2)
     {
         cout << "Not enough records to compare.\n";
@@ -431,62 +527,171 @@ void compareAll()
     }
 
     srand(42);
+
     int searchIDs[SEARCHES], changeIDs[CHANGES];
+
     for (int i = 0; i < SEARCHES; i++)
-        searchIDs[i] = sortedStore.at((rand() * 32768u + rand()) % n).recordID;
-    for (int i = 0; i < CHANGES; i++)      // evenly spread, so all are different
-        changeIDs[i] = sortedStore.at(i * (n / CHANGES) + n / CHANGES / 2).recordID;
+        searchIDs[i] =
+            sortedStore.at((rand() * 32768u + rand()) % n).recordID;
+
+    for (int i = 0; i < CHANGES; i++)
+        changeIDs[i] =
+            sortedStore.at(i * (n / CHANGES) + n / CHANGES / 2).recordID;
 
     static EmergencyRecord saved[CHANGES];
+
     for (int i = 0; i < CHANGES; i++)
         saved[i] = *sortedStore.find(changeIDs[i]);
 
-    cout << "\nRunning " << SEARCHES << " searches, " << CHANGES << " updates, "
-         << CHANGES << " deletions and " << CHANGES << " insertions on " << n
-         << " records...\n\nAverage microseconds per operation\n"
-         << left << setw(32) << "Structure" << right << setw(12) << "Search"
-         << setw(12) << "Update" << setw(12) << "Delete" << setw(12) << "Insert" << '\n';
+    // Create CSV file (works from project root or src folder)
+    ofstream csv("benchmarks/benchmark_results.csv");
+
+    if (!csv)
+        csv.open("../benchmarks/benchmark_results.csv");
+
+    if (csv)
+    {
+        csv << "Structure,Records,Search_us,Update_us,"
+               "Delete_us,Insert_us\n";
+        csv << fixed << setprecision(6);
+    }
+
+    cout << "\nRunning " << SEARCHES << " searches, "
+         << CHANGES << " updates, "
+         << CHANGES << " deletions and "
+         << CHANGES << " insertions on " << n
+         << " records...\n\n";
+
+    cout << "Average microseconds per operation\n";
+
+    cout << left << setw(32) << "Structure"
+         << right << setw(12) << "Search"
+         << setw(12) << "Update"
+         << setw(12) << "Delete"
+         << setw(12) << "Insert" << '\n';
 
     for (IncidentStore* store : stores)
     {
-        volatile long long sink = 0;       // stops the compiler removing searches
+        volatile long long sink = 0;
+
         double search = timeMicroseconds([&] {
             for (int id : searchIDs)
                 sink = sink + store->find(id)->recordID;
         });
+
         double update = timeMicroseconds([&] {
             for (int id : changeIDs)
                 store->find(id)->affectedPeople += 0;
         });
+
         double erase = timeMicroseconds([&] {
             for (int id : changeIDs)
                 store->remove(id);
         });
+
         double insert = timeMicroseconds([&] {
             for (const EmergencyRecord& r : saved)
                 store->insert(r);
         });
 
-        cout << left << setw(32) << store->name() << right << fixed << setprecision(3)
-             << setw(12) << search / SEARCHES << setw(12) << update / CHANGES
-             << setw(12) << erase / CHANGES << setw(12) << insert / CHANGES << '\n';
+        double searchAvg = search / SEARCHES;
+        double updateAvg = update / CHANGES;
+        double deleteAvg = erase / CHANGES;
+        double insertAvg = insert / CHANGES;
+
+        cout << left << setw(32) << store->name()
+             << right << fixed << setprecision(3)
+             << setw(12) << searchAvg
+             << setw(12) << updateAvg
+             << setw(12) << deleteAvg
+             << setw(12) << insertAvg << '\n';
+
+        if (csv)
+        {
+            csv << '"' << store->name() << "\","
+                << n << ","
+                << searchAvg << ","
+                << updateAvg << ","
+                << deleteAvg << ","
+                << insertAvg << '\n';
+        }
+
         cout.unsetf(ios::fixed);
         cout << setprecision(10);
     }
+
+    if (csv)
+    {
+        csv.close();
+        cout << "\nBenchmark results saved to "
+             << "benchmarks/benchmark_results.csv\n";
+    }
+    else
+    {
+        cout << "\nCould not create benchmark CSV file.\n";
+    }
+
     cout << "(Records were re-inserted, so your data is unchanged.)\n";
 }
 
-void showComplexity()
+void showPerformanceReport()
 {
-    cout << "\n--- Time Complexity (n = " << sortedStore.size() << " records) ---\n";
-    for (IncidentStore* s : stores)
-        cout << '\n' << s->name()
-             << "\n  Insert : " << s->insertComplexity()
-             << "\n  Search : " << s->searchComplexity()
-             << "\n  Update : " << s->updateComplexity()
-             << "\n  Delete : " << s->deleteComplexity() << '\n';
-}
+    if (!hasOperationTiming)
+    {
+        cout << "\nNo operation performed yet.\n";
+        return;
+    }
 
+    const double BYTES_TO_MB = 1024.0 * 1024.0;
+    const double BYTES_TO_KB = 1024.0;
+
+    cout << "\n==============================================\n";
+    cout << "       OPERATION PERFORMANCE REPORT\n";
+    cout << "==============================================\n";
+
+    cout << "\nOperation: " << lastOperation << "\n\n";
+
+    cout << left
+         << setw(28) << "Data Structure"
+         << right
+         << setw(14) << "Time (sec)"
+         << setw(14) << "Before (MB)"
+         << setw(14) << "After (MB)"
+         << setw(14) << "Change (KB)"
+         << '\n';
+
+    cout << string(84, '-') << '\n';
+
+    for (int i = 0; i < 3; i++)
+    {
+        double timeSeconds = lastOperationTimes[i] / 1000000.0;
+
+        double beforeMB = lastMemoryBefore[i] / BYTES_TO_MB;
+        double afterMB = lastMemoryAfter[i] / BYTES_TO_MB;
+
+        double memoryChangeKB =
+            (static_cast<double>(lastMemoryAfter[i]) -
+             static_cast<double>(lastMemoryBefore[i])) / BYTES_TO_KB;
+
+        cout << left << setw(28) << stores[i]->name()
+             << right << fixed << setprecision(6)
+             << setw(14) << timeSeconds
+             << setw(14) << beforeMB
+             << setw(14) << afterMB
+             << setw(14) << memoryChangeKB
+             << '\n';
+    }
+
+
+    cout << left << setw(28);
+
+    cout << left << setw(28);
+
+    cout << left << setw(28);
+
+    cout.unsetf(ios::fixed);
+    cout << setprecision(10);
+}
 int main()
 {
     cout << setprecision(10)
@@ -500,7 +705,7 @@ int main()
 
     while (true)
     {
-        cout << "\n========== MENU [" << stores[active]->name() << "] ==========\n"
+        cout << "\n========== [MENU" << stores[active]->name() << "] ==========\n"
              << "1. Insert incident\n"
              << "2. Search incident\n"
              << "3. Update incident (handle response)\n"
@@ -509,7 +714,7 @@ int main()
              << "6. Show my changes (this session)\n"
              << "7. Change data structure\n"
              << "8. Compare all three structures\n"
-             << "9. Time complexity table\n"
+             << "9. Operation performance report\n"
              << "10. Save changes\n"
              << "0. Exit\n";
 
@@ -523,7 +728,7 @@ int main()
             case 6: showChanges(); break;
             case 7: chooseStructure(); break;
             case 8: compareAll(); break;
-            case 9: showComplexity(); break;
+            case 9: showPerformanceReport(); break;
             case 10: saveDataset(); break;
             case 0:
                 if (unsaved && readInt("Save changes before exit? 1 = Yes, 0 = No: ", 0, 1) == 1)

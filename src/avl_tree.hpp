@@ -137,6 +137,15 @@ private:
         destroy(n->right);
         delete n;
     }
+    static std::size_t calculateStringBytes(const Node* n)
+{
+    if (!n)
+        return 0;
+
+    return n->data.stringDataBytes() +
+           calculateStringBytes(n->left) +
+           calculateStringBytes(n->right);
+}
 
 public:
     AVLTree() = default;
@@ -178,6 +187,10 @@ public:
     }
 
     std::size_t size() const override { return count; }
+    std::size_t memoryUsageBytes() const override
+{
+    return count * sizeof(Node) + calculateStringBytes(root);
+}
     int height() const { return heightOf(root); }
 
     const char* insertComplexity() const override { return "O(log n)"; }
